@@ -38,7 +38,7 @@ It's for Dan only for now. Later he may want to give it to other golfers, so avo
 
 ## What's been built
 
-First version, in pull request #1 (branch `first-version`):
+First version, merged in pull request #1 on 2026-11-29:
 
 - Record a swing or choose a video from the camera roll.
 - Body tracking on every frame, on the phone.
@@ -51,7 +51,7 @@ First version, in pull request #1 (branch `first-version`):
 
 Where things are: swing maths in `src/analysis.ts`, body tracking in `src/pose.ts`, screen and playback in `src/main.ts`, offline set-up in `vite.config.ts`.
 
-Live address once merged and Pages is on: https://djhmiller89-spec.github.io/Golf-App/
+Live address: https://djhmiller89-spec.github.io/Golf-App/ (GitHub Pages, published from `main`).
 
 Swing detection fix (PR #2, branch `fix-swing-detection`):
 
@@ -63,8 +63,8 @@ Swing detection fix (PR #2, branch `fix-swing-detection`):
 
 ## Open items
 
-- Dan to switch on GitHub Pages (Settings → Pages → Source: GitHub Actions) and merge PR #1.
-- Not yet tested on a real swing. Thresholds need tuning against Dan's own videos.
+- First real test (2026-11-29): the app treated Dan's pre-shot routine as the swing. PR #2 fixes this but still needs checking on a real clip. Thresholds need tuning against Dan's own videos.
+- Dan's clips are too big to upload to the chat. He can share them through Google Drive instead.
 - One-handed layout to be checked on a real phone. Playback controls may need to move lower on the screen.
 - Ideas for later: save swings and track progress over time, compare against a previous best swing, club and ball tracking.
 
