@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0f5132" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Swing Lab" />
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="icon-180.png" />
+    <title>Swing Lab</title>
+  </head>
+  <body>
+    <header>
+      <h1>Swing Lab</h1>
+      <span id="offline-status" class="pill" hidden></span>
+    </header>
+
+    <main>
+      <section id="start" class="card">
+        <p class="lead">Film one swing with your phone on a tripod at hip height, with your whole body in shot.</p>
+        <div class="buttons">
+          <label class="btn primary">
+            Record a swing
+            <input id="record" type="file" accept="video/*" capture="environment" hidden />
+          </label>
+          <label class="btn">
+            Choose a video
+            <input id="choose" type="file" accept="video/*" hidden />
+          </label>
+        </div>
+        <p class="hint">Face-on (facing you) or down-the-line (from behind, looking at the target) both work. Clips under 10 seconds are best.</p>
+      </section>
+
+      <section id="progress" class="card" hidden>
+        <p id="progress-text">Loading…</p>
+        <div class="bar"><div id="progress-bar"></div></div>
+      </section>
+
+      <section id="player" hidden>
+        <div id="stage">
+          <video id="video" playsinline muted></video>
+          <canvas id="overlay"></canvas>
+        </div>
+        <div class="controls">
+          <button id="back" class="icon" aria-label="Back one frame">⏮</button>
+          <button id="play" class="icon" aria-label="Play">▶</button>
+          <button id="fwd" class="icon" aria-label="Forward one frame">⏭</button>
+          <select id="speed" aria-label="Playback speed">
+            <option value="1">1×</option>
+            <option value="0.5">½×</option>
+            <option value="0.25" selected>¼×</option>
+            <option value="0.1">⅒×</option>
+          </select>
+        </div>
+        <div class="keys">
+          <button data-key="address">Set-up</button>
+          <button data-key="top">Top</button>
+          <button data-key="impact">Impact</button>
+        </div>
+      </section>
+
+      <section id="results" class="card" hidden>
+        <h2>Your swing <span id="view" class="pill"></span></h2>
+        <div id="metrics" class="metrics"></div>
+        <h3>Tips</h3>
+        <ul id="tips"></ul>
+        <p class="hint">Numbers are estimates from the camera, so use them to compare your own swings over time.</p>
+        <button id="again" class="btn">Analyse another swing</button>
+      </section>
+
+      <section id="error" class="card error" hidden></section>
+
+      <section id="install" class="card hint" hidden>
+        <strong>Use it with no signal:</strong> add this app to your home screen.
+        On iPhone, tap Share then "Add to Home Screen". On Android, tap the menu then "Install app".
+      </section>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
