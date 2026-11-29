@@ -1,7 +1,7 @@
 import "./style.css";
 import { registerSW } from "virtual:pwa-register";
-import { analyse, LM, type Analysis, type PoseFrame } from "./analysis";
-import { MAX_SECONDS, trackVideo } from "./pose";
+import { analyse, findSwingCandidates, LM, type Analysis, type PoseFrame } from "./analysis";
+import { MAX_SECONDS, scanVideo } from "./pose";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -19,6 +19,8 @@ const sections = {
 let frames: PoseFrame[] = [];
 let result: Analysis | null = null;
 let busy = false;
+let candidates: number[] = []; // times of possible swings in the clip
+let chosen = 0; // which candidate is shown
 
 // ---------- Offline support ----------
 const offlinePill = $("offline-status");
@@ -88,19 +90,20 @@ async function run(file: File) {
     $("stage").style.aspectRatio = `${video.videoWidth} / ${video.videoHeight}`;
 
     setProgress("Loading body tracking…");
-    frames = await trackVideo(video, (f) => setProgress(`Tracking your swing… ${Math.round(f * 100)}%`, f));
-
-    if (frames.length < 10) {
+    const end = video.duration;
+    const start = Math.max(0, end - MAX_SECONDS);
+    // Pass 1: a quick look through the whole clip to find the full-speed swings.
+    const coarse = await scanVideo(video, start, end, 10, (f) =>
+      setProgress(`Finding your swing… ${Math.round(f * 100)}%`, f * 0.5),
+    );
+    candidates = findSwingCandidates(coarse, video.videoWidth / video.videoHeight);
+    if (coarse.length < 5 || candidates.length === 0) {
       showError("Couldn't see a golfer in this video. Make sure your whole body is in shot and the light is good.");
       return;
     }
-    result = analyse(frames, video.videoWidth / video.videoHeight);
-    renderResults(result);
-    show("player", "results");
-    if (video.duration > MAX_SECONDS) {
-      $("tips").insertAdjacentHTML("beforeend", `<li>Only the first ${MAX_SECONDS} seconds were analysed.</li>`);
-    }
-    jumpTo("address");
+    // The shot is usually the last full swing; practice swings come before it.
+    chosen = candidates.length - 1;
+    await analyseCandidate();
   } catch (err) {
     console.error(err);
     showError(err instanceof Error ? err.message : "Something went wrong analysing this video.");
@@ -108,6 +111,42 @@ async function run(file: File) {
     busy = false;
   }
 }
+
+/** Pass 2: a close look, frame by frame, at the chosen swing. */
+async function analyseCandidate() {
+  const c = candidates[chosen];
+  show("progress", "player");
+  frames = [];
+  result = null;
+  frames = await scanVideo(video, c - 2.6, Math.min(video.duration, c + 1.6), 60, (f) =>
+    setProgress(`Analysing your swing… ${Math.round(f * 100)}%`, 0.5 + f * 0.5),
+  );
+  if (frames.length < 10) throw new Error("Lost sight of you during the swing. Try filming with your whole body in shot.");
+  result = analyse(frames, video.videoWidth / video.videoHeight, c);
+  renderResults(result);
+  show("player", "results");
+  if (video.duration > MAX_SECONDS) {
+    $("tips").insertAdjacentHTML("beforeend", `<li>Only the last ${MAX_SECONDS} seconds were searched for a swing.</li>`);
+  }
+  const other = $<HTMLButtonElement>("other-swing");
+  other.hidden = candidates.length < 2;
+  other.textContent = `Wrong swing? Try another (${candidates.length} found)`;
+  busy = false;
+  jumpTo("address");
+}
+
+$("other-swing").addEventListener("click", async () => {
+  if (busy || candidates.length < 2) return;
+  busy = true;
+  chosen = (chosen - 1 + candidates.length) % candidates.length;
+  try {
+    await analyseCandidate();
+  } catch (err) {
+    showError(err instanceof Error ? err.message : "Something went wrong analysing this video.");
+  } finally {
+    busy = false;
+  }
+});
 
 // ---------- Results ----------
 function renderResults(r: Analysis) {

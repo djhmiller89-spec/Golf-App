@@ -25,6 +25,7 @@ export interface KeyFrames {
   address: number; // index into frames
   top: number;
   impact: number;
+  finish: number;
 }
 
 export interface Metrics {
@@ -140,57 +141,136 @@ export function detectView(f: PoseFrame, aspect: number): View {
   return torso > 0 && shoulderW / torso > 0.45 ? "face-on" : "down-the-line";
 }
 
-/**
- * Finds address, top of backswing and impact.
- * - Impact: where the hands are lowest around the fastest hand movement.
- * - Top: where the hands are highest before impact.
- * - Address: the last moment the hands were still before the backswing.
- */
-export function findKeyFrames(frames: PoseFrame[], aspect: number): KeyFrames {
-  if (frames.length < 10) throw new Error("Not enough frames with a golfer in them.");
-
-  const ref = frames[0];
-  const scale = dist(ref.image[LM.leftShoulder], ref.image[LM.rightShoulder], aspect) || 0.1;
-  const hy = smooth(frames.map((f) => hands(f).y), 1);
-  const hx = smooth(frames.map((f) => hands(f).x), 1);
-
-  // Hand speed in shoulder widths per second
-  const speed = frames.map((f, i) => {
-    if (i === 0) return 0;
-    const dt = f.t - frames[i - 1].t || 1 / 30;
-    const d = Math.hypot((hx[i] - hx[i - 1]) * aspect, hy[i] - hy[i - 1]);
-    return d / scale / dt;
+function median(values: number[], radius: number): number[] {
+  return values.map((_, i) => {
+    const w = values.slice(Math.max(0, i - radius), Math.min(values.length, i + radius + 1)).sort((a, b) => a - b);
+    return w[w.length >> 1];
   });
-  const sp = smooth(speed, 2);
+}
 
-  let peak = 0;
-  for (let i = 1; i < sp.length; i++) if (sp[i] > sp[peak]) peak = i;
+/** Hip-to-shoulder length: a body ruler that stays steady from any camera angle. */
+function torsoLength(f: PoseFrame, aspect: number): number {
+  return dist(
+    mid(f.image[LM.leftHip], f.image[LM.rightHip]),
+    mid(f.image[LM.leftShoulder], f.image[LM.rightShoulder]),
+    aspect,
+  );
+}
 
-  // Lowest hands near peak speed (image y grows downwards)
-  const win = Math.max(3, Math.round(frames.length * 0.05));
+interface HandTrack {
+  x: number[];
+  y: number[];
+  speed: number[]; // torso lengths per second
+}
+
+/**
+ * Hand position and speed for every frame. A median filter removes single-frame
+ * glitches (a wrist briefly jumping to the wrong place) before speed is measured.
+ */
+function trackHands(frames: PoseFrame[], aspect: number, fine: boolean): HandTrack {
+  const torsos = frames.map((f) => torsoLength(f, aspect)).sort((a, b) => a - b);
+  const scale = torsos[torsos.length >> 1] || 0.2;
+  // On a quick low-frame-rate scan a downswing spans only a few frames, so smoothing
+  // would flatten it; only the glitch filter is used there.
+  const clean = (v: number[]) => (fine ? smooth(median(v, 2), 1) : median(v, 1));
+  const x = clean(frames.map((f) => hands(f).x));
+  const y = clean(frames.map((f) => hands(f).y));
+  const raw = frames.map((f, i) => {
+    if (i === 0) return 0;
+    const dt = Math.max(1 / 240, f.t - frames[i - 1].t);
+    return Math.hypot((x[i] - x[i - 1]) * aspect, y[i] - y[i - 1]) / scale / dt;
+  });
+  return { x, y, speed: fine ? smooth(raw, 1) : raw };
+}
+
+/** Index of the frame closest to time t. */
+function frameAt(frames: PoseFrame[], t: number): number {
+  let best = 0;
+  for (let i = 1; i < frames.length; i++) if (Math.abs(frames[i].t - t) < Math.abs(frames[best].t - t)) best = i;
+  return best;
+}
+
+/**
+ * Finds the moments in a clip that look like full-speed swings: the fastest hand
+ * movements, at least 2 seconds apart and at least 60% as fast as the fastest.
+ * Waggles, practice takeaways and walking about are much slower than a real
+ * downswing, so they drop out. Returns times in seconds, in clip order.
+ */
+export function findSwingCandidates(frames: PoseFrame[], aspect: number): number[] {
+  if (frames.length < 5) return [];
+  const { speed } = trackHands(frames, aspect, false);
+  const max = Math.max(...speed);
+  if (max <= 0) return [];
+  const peaks = speed
+    .map((s, i) => ({ s, i }))
+    .filter(({ s, i }) => s >= 0.6 * max && s >= (speed[i - 1] ?? 0) && s >= (speed[i + 1] ?? 0))
+    .sort((a, b) => b.s - a.s);
+  const chosen: number[] = [];
+  for (const p of peaks) {
+    const t = frames[p.i].t;
+    if (chosen.every((c) => Math.abs(c - t) >= 2)) chosen.push(t);
+  }
+  return chosen.sort((a, b) => a - b);
+}
+
+/**
+ * Finds set-up, top of backswing, impact and finish for the swing nearest `around`
+ * (seconds), or the fastest swing in the frames if no time is given.
+ * - Impact: lowest hands right around the fastest hand movement.
+ * - Top: highest hands in the 1.6 seconds before impact (never earlier, so a
+ *   club raised during the pre-shot routine can't be mistaken for the top).
+ * - Set-up: walking back from the top, the last moment the hands were low and still.
+ * - Finish: highest hands in the 1.5 seconds after impact.
+ */
+export function findKeyFrames(frames: PoseFrame[], aspect: number, around?: number): KeyFrames {
+  if (frames.length < 10) throw new Error("Not enough frames with a golfer in them.");
+  const { y, speed } = trackHands(frames, aspect, true);
+  const t = (i: number) => frames[i].t;
+  const inRange = (i: number, from: number, to: number) => t(i) >= from && t(i) <= to;
+
+  let peak = -1;
+  for (let i = 1; i < frames.length; i++) {
+    if (around !== undefined && Math.abs(t(i) - around) > 0.6) continue;
+    if (peak < 0 || speed[i] > speed[peak]) peak = i;
+  }
+  if (peak < 0) peak = around !== undefined ? frameAt(frames, around) : 0;
+
+  // Impact: lowest hands (image y grows downwards) within 0.12s of peak speed
   let impact = peak;
-  for (let i = Math.max(1, peak - win); i <= Math.min(frames.length - 1, peak + win); i++) {
-    if (hy[i] > hy[impact]) impact = i;
+  for (let i = 0; i < frames.length; i++) {
+    if (inRange(i, t(peak) - 0.12, t(peak) + 0.12) && y[i] > y[impact]) impact = i;
   }
 
-  // Highest hands before impact
-  let top = 0;
-  for (let i = 0; i < impact; i++) if (hy[i] < hy[top]) top = i;
-  if (top === 0 && impact > 2) top = Math.floor(impact / 2);
+  // Top: highest hands in the window before impact
+  let top = -1;
+  for (let i = 0; i < impact; i++) {
+    if (!inRange(i, t(impact) - 1.6, t(impact) - 0.1)) continue;
+    if (top < 0 || y[i] < y[top]) top = i;
+  }
+  if (top < 0) top = Math.max(0, impact - 1);
 
-  // Walk back from the top until the hands are low again and still.
+  // Set-up: hands back near impact height and still, within 3s before the top.
   // (The hands also pause at the top, so stillness alone is not enough.)
-  const stillThreshold = Math.max(0.6, sp[peak] * 0.06);
-  const lowEnough = hy[top] + 0.75 * (hy[impact] - hy[top]);
-  let address = 0;
-  for (let i = top - 1; i > 0; i--) {
-    if (hy[i] >= lowEnough && sp[i] < stillThreshold) {
+  const stillThreshold = Math.max(0.5, speed[peak] * 0.05);
+  const lowEnough = y[top] + 0.75 * (y[impact] - y[top]);
+  let address = -1;
+  for (let i = top - 1; i >= 0 && t(i) >= t(top) - 3; i--) {
+    if (y[i] >= lowEnough && speed[i] < stillThreshold) {
       address = i;
       break;
     }
   }
+  if (address < 0) {
+    // Never fully still: take the lowest hands in the 1.5s before the top
+    address = top;
+    for (let i = top - 1; i >= 0 && t(i) >= t(top) - 1.5; i--) if (y[i] > y[address]) address = i;
+  }
 
-  return { address, top, impact };
+  // Finish: highest hands after impact
+  let finish = impact;
+  for (let i = impact + 1; i < frames.length && t(i) <= t(impact) + 1.5; i++) if (y[i] < y[finish]) finish = i;
+
+  return { address, top, impact, finish };
 }
 
 export function computeMetrics(frames: PoseFrame[], k: KeyFrames, view: View, aspect: number): Metrics {
@@ -272,8 +352,8 @@ export function makeTips(m: Metrics, view: View): string[] {
   return out;
 }
 
-export function analyse(frames: PoseFrame[], aspect: number): Analysis {
-  const keyFrames = findKeyFrames(frames, aspect);
+export function analyse(frames: PoseFrame[], aspect: number, around?: number): Analysis {
+  const keyFrames = findKeyFrames(frames, aspect, around);
   const view = detectView(frames[keyFrames.address], aspect);
   const metrics = computeMetrics(frames, keyFrames, view, aspect);
   return { view, keyFrames, metrics, tips: makeTips(metrics, view) };

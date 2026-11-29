@@ -29,33 +29,48 @@ export async function loadPoseModel(): Promise<void> {
 
 function seek(video: HTMLVideoElement, t: number): Promise<void> {
   return new Promise((resolve) => {
-    const done = () => {
-      video.removeEventListener("seeked", done);
-      resolve();
-    };
-    video.addEventListener("seeked", done);
+    video.addEventListener("seeked", () => resolve(), { once: true });
     video.currentTime = t;
   });
 }
 
-export const MAX_SECONDS = 15;
+// A tiny copy of each frame, used to spot when a seek shows the same frame as
+// before (a 30 fps video sampled at 60 fps). Duplicates are skipped so they
+// aren't analysed twice and don't fake a pause in the motion.
+const thumb = document.createElement("canvas");
+thumb.width = 24;
+thumb.height = 24;
+const thumbCtx = thumb.getContext("2d", { willReadFrequently: true })!;
 
-/** Steps through the video and returns the pose in every frame where a person was found. */
-export async function trackVideo(
+function fingerprint(video: HTMLVideoElement): string {
+  thumbCtx.drawImage(video, 0, 0, thumb.width, thumb.height);
+  const px = thumbCtx.getImageData(0, 0, thumb.width, thumb.height).data;
+  let h = 0;
+  for (let i = 0; i < px.length; i += 4) h = (h * 31 + px[i] + px[i + 1] * 7 + px[i + 2] * 13) | 0;
+  return String(h);
+}
+
+/** Tracks the body at `fps` between `start` and `end` seconds. */
+export async function scanVideo(
   video: HTMLVideoElement,
+  start: number,
+  end: number,
+  fps: number,
   onProgress: (fraction: number) => void,
 ): Promise<PoseFrame[]> {
   await loadPoseModel();
   const lm = landmarker!;
-  const duration = Math.min(video.duration, MAX_SECONDS);
-  // Short clips get finer sampling so fast downswings are not missed.
-  const fps = duration <= 6 ? 60 : 30;
-  const step = 1 / fps;
   const frames: PoseFrame[] = [];
+  const step = 1 / fps;
+  let last = "";
 
   video.pause();
-  for (let t = 0; t < duration; t += step) {
+  for (let t = Math.max(0, start); t < end; t += step) {
     await seek(video, t);
+    onProgress((t - start) / (end - start));
+    const fp = fingerprint(video);
+    if (fp === last) continue;
+    last = fp;
     clock += 34;
     const r = lm.detectForVideo(video, clock);
     if (r.landmarks.length > 0) {
@@ -65,8 +80,10 @@ export async function trackVideo(
         world: r.worldLandmarks[0].map((p) => ({ x: p.x, y: p.y, z: p.z })),
       });
     }
-    onProgress(t / duration);
   }
   onProgress(1);
   return frames;
 }
+
+/** Longest clip searched for a swing. Longer clips use their last 60 seconds. */
+export const MAX_SECONDS = 60;
