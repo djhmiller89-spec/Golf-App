@@ -55,7 +55,7 @@ header .pill { background: rgba(255,255,255,.2); }
 #stage { position: relative; width: 100%; max-height: 70vh; margin: 0 auto; background: #000; border-radius: 14px; overflow: hidden; }
 #stage video, #stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .controls { display: grid; grid-template-columns: repeat(3, 1fr) 1.2fr; gap: 8px; margin-top: 10px; }
-.keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
+.keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 8px; }
 .keys button.active { background: var(--brand); color: var(--brand-text); border-color: var(--brand); }
 .metrics { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
 .metric { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
@@ -64,4 +64,4 @@ header .pill { background: rgba(255,255,255,.2); }
 .metric .note { color: var(--muted); font-size: 0.8rem; }
 #tips { padding-left: 20px; margin: 0; }
 #tips li { margin-bottom: 8px; }
-#again { width: 100%; margin-top: 8px; }
+#again, #other-swing { width: 100%; margin-top: 8px; }
