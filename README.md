@@ -1,4 +1,6 @@
-# Golf-App: Swing Analyser
+# Swing Lab
+
+Before changing anything, read [claude/swing-lab-guide.md](claude/swing-lab-guide.md).
 
 A phone web app that analyses a golf swing from a video, entirely on the phone. It works with no signal once it's added to the home screen.
 

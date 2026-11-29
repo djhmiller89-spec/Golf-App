@@ -9,8 +9,8 @@ export default defineConfig({
       registerType: "autoUpdate",
       includeAssets: ["icon.svg", "icon-180.png"],
       manifest: {
-        name: "Swing Analyser",
-        short_name: "Swing",
+        name: "Swing Lab",
+        short_name: "Swing Lab",
         description: "Analyse your golf swing on your phone, even with no signal.",
         theme_color: "#0f5132",
         background_color: "#0f5132",
